@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let carpeta = ajustes::carpeta()?;
-    let Some(_candado) = ajustes::instancia_unica(&carpeta)? else {
+    let Some(candado) = ajustes::instancia_unica(&carpeta)? else {
         return Ok(()); // ya está en marcha
     };
     let nivel = if std::env::var_os("LUZLY_DEPURAR").is_some() {
@@ -77,10 +77,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_writer(Mutex::new(registro(&carpeta)?))
         .init();
     std::panic::set_hook(Box::new(|p| tracing::error!("pánico: {p}")));
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "inicio");
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        proceso = std::process::id(),
+        "inicio"
+    );
     let ajustes = ajustes::Ajustes::cargar(&carpeta)?;
-    app::ejecutar(carpeta, ajustes)
+    let nueva = app::ejecutar(carpeta, ajustes)
         .inspect_err(|e| tracing::error!(error = %e, "fin con error"))?;
     tracing::info!("fin");
+    if let Some(n) = nueva {
+        drop(candado); // lo necesita la versión que se va a abrir
+        n.aplicar();
+    }
     Ok(())
 }

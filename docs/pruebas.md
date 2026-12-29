@@ -93,6 +93,21 @@ Las dos versiones corriendo a la vez, con el micrófono abierto en los tres caso
 
 En la luz real: 22 de 22 consultas respondidas por su IP desde dos equipos, 126 KB de memoria libre y 99 KB de mínimo con 7 clientes.
 
+## Avisos y actualizador 0.3.0
+
+Fecha: 28 de diciembre de 2026. `desktop/empaquetado/probar-actualizacion.sh` instala la versión actual, ofrece una 99.0.0 desde un servidor local y comprueba que el programa se cambia y se reabre solo. Usa compilaciones de depuración: las publicadas solo aceptan GitHub.
+
+| | macOS 26.6 (Apple Silicon) | Linux (Debian 12 ARM64, contenedor) | Windows |
+|---|---|---|---|
+| Compila, `clippy` sin avisos | Sí | Sí | Sí, desde macOS |
+| Pruebas automáticas | 51 de 51 | 50 de 50 | **Pendiente** |
+| Actualización completa | Sí, también en `/Applications` | Sí, con Xvfb | **Pendiente**: preparada en CI |
+| Aviso de junta | Entregado por el sistema, con la app contra el simulador | Recibido completo por D-Bus | **Pendiente**: preparada en CI |
+| Consulta a GitHub por HTTPS | Sí | Sí | **Pendiente** |
+
+- En macOS el aviso se probó con entrega silenciosa; falta ver el emergente tras aceptar el permiso.
+- Falta ver los avisos en un escritorio Linux real, y una actualización desde una versión publicada en GitHub.
+
 ## Mediciones
 
 Compilación de publicación, macOS, conectada al simulador, con la ventana cerrada y sin cambios de estado.

@@ -24,13 +24,15 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::HasWindowHandle as _;
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use crate::ajustes::Dispositivo;
+use crate::actualizador::{Estado, Version};
+use crate::ajustes::{Dispositivo, Preferencias};
 use crate::red::{Campo, DatosRegistro};
+use crate::ui::Local;
 use crate::ui::menu::texto_conexion;
 use crate::vista::{Conexion, Vista};
 
 const ANCHO: f32 = 380.0;
-const ALTO: f32 = 470.0;
+const ALTO: f32 = 580.0;
 /// Se espera a que la persona suelte el selector antes de enviar un color.
 const REPOSO_COLOR: Duration = Duration::from_millis(400);
 const VERDE: Color32 = Color32::from_rgb(40, 150, 80);
@@ -43,6 +45,10 @@ pub enum Accion {
     Nombre(String),
     Color(Campo, Color),
     InicioAuto(bool),
+    Preferencias(Preferencias),
+    BuscarActualizacion,
+    /// Reiniciar con la versión ya descargada.
+    Actualizar,
 }
 
 // ----- Formulario (sin dependencias de la ventana) ------------------------------------------
@@ -218,22 +224,16 @@ impl Formulario {
         }
     }
 
-    pub fn mostrar(
-        &mut self,
-        ui: &mut egui::Ui,
-        v: &Vista,
-        inicio_auto: bool,
-        dispositivo: Option<&Dispositivo>,
-    ) -> Vec<Accion> {
+    pub fn mostrar(&mut self, ui: &mut egui::Ui, v: &Vista, local: &Local) -> Vec<Accion> {
         let mut acciones = Vec::new();
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                if dispositivo.is_none() || self.cambiar_dispositivo {
-                    self.registro(ui, dispositivo.is_some(), &mut acciones);
+                if local.dispositivo.is_none() || self.cambiar_dispositivo {
+                    self.registro(ui, local.dispositivo.is_some(), &mut acciones);
                 } else {
-                    self.configuracion(ui, v, inicio_auto, dispositivo, &mut acciones);
+                    self.configuracion(ui, v, local, &mut acciones);
                 }
             });
         acciones
@@ -345,8 +345,7 @@ impl Formulario {
         &mut self,
         ui: &mut egui::Ui,
         v: &Vista,
-        inicio_auto: bool,
-        dispositivo: Option<&Dispositivo>,
+        local: &Local,
         acciones: &mut Vec<Accion>,
     ) {
         let conectado = v.vigente().is_some();
@@ -416,13 +415,20 @@ impl Formulario {
             );
         }
         grupo(ui, "Esta computadora", None, |ui| {
-            let mut activo = inicio_auto;
+            let mut activo = local.inicio_auto;
             if ui
                 .checkbox(&mut activo, "Iniciar automáticamente")
                 .changed()
             {
                 acciones.push(Accion::InicioAuto(activo));
             }
+            let mut p = local.preferencias;
+            ui.checkbox(&mut p.avisar, "Avisar cuando alguien entre en junta");
+            ui.checkbox(&mut p.actualizar, "Actualizar automáticamente");
+            if p != local.preferencias {
+                acciones.push(Accion::Preferencias(p));
+            }
+            version(ui, local.actualizacion, p.actualizar, acciones);
         });
         grupo(ui, "Conexión", None, |ui| {
             let color = if conectado { VERDE } else { ROJO };
@@ -430,7 +436,7 @@ impl Formulario {
             if let Conexion::SinConexion(motivo) = &v.conexion {
                 ui.weak(motivo);
             }
-            if let Some(d) = dispositivo {
+            if let Some(d) = local.dispositivo {
                 ui.weak(format!("{} en {}", d.id, d.direccion));
             }
             if ui.small_button("Cambiar de dispositivo…").clicked() {
@@ -484,6 +490,40 @@ fn grupo(ui: &mut egui::Ui, titulo: &str, nota: Option<RichText>, f: impl FnOnce
         }
         f(ui);
     });
+}
+
+/// La versión instalada y qué pasa con la siguiente.
+fn version(ui: &mut egui::Ui, e: &Estado, automatico: bool, acciones: &mut Vec<Accion>) {
+    ui.horizontal(|ui| {
+        ui.weak(format!("Versión {}", Version::actual()));
+        let ocupado = match e {
+            Estado::Buscando => Some("Buscando…".to_owned()),
+            Estado::Descargando(v) => Some(format!("Descargando la {v}…")),
+            _ => None,
+        };
+        if let Some(texto) = ocupado {
+            ui.spinner();
+            ui.weak(texto);
+        } else if let Estado::Lista(v) = e {
+            if ui.button(format!("Reiniciar y actualizar a {v}")).clicked() {
+                acciones.push(Accion::Actualizar);
+            }
+        } else if ui.small_button("Buscar actualizaciones").clicked() {
+            acciones.push(Accion::BuscarActualizacion);
+        }
+    });
+    match e {
+        Estado::AlDia => {
+            ui.weak("Tienes la última versión.");
+        }
+        Estado::Lista(_) if automatico => {
+            ui.weak("Se instalará sola al cerrar esta ventana, si no estás en junta.");
+        }
+        Estado::Error(e) => {
+            ui.colored_label(ROJO, format!("No se pudo actualizar: {e}"));
+        }
+        _ => {}
+    }
 }
 
 fn etiqueta(ui: &mut egui::Ui, texto: &str) {
@@ -620,17 +660,11 @@ impl Ventana {
         }
     }
 
-    pub fn pintar(
-        &mut self,
-        formulario: &mut Formulario,
-        v: &Vista,
-        inicio_auto: bool,
-        dispositivo: Option<&Dispositivo>,
-    ) -> Vec<Accion> {
+    pub fn pintar(&mut self, formulario: &mut Formulario, v: &Vista, local: &Local) -> Vec<Accion> {
         let mut acciones = Vec::new();
         self.egui.run(&self.ventana, |ui| {
             egui::Frame::central_panel(ui.style()).show(ui, |ui| {
-                acciones = formulario.mostrar(ui, v, inicio_auto, dispositivo);
+                acciones = formulario.mostrar(ui, v, local);
             });
         });
         // SAFETY: el contexto de esta ventana es el único y sigue siendo el actual.

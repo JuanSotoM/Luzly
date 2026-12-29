@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use luz_nucleo::protocolo::*;
 use luzly::ajustes::{Ajustes, Dispositivo};
+use luzly::avisos::Avisador;
 use luzly::red::{self, Aviso, Campo, DatosRegistro, Orden};
 use luzly::vista::{Conexion, Vista};
 use soporte::{CLAVE, Simulador};
@@ -369,6 +370,53 @@ async fn registro_rechazos_y_versiones() {
         |v| matches!(&v.conexion, Conexion::SinConexion(t) if t.contains("otro")),
     )
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn se_avisa_al_entrar_en_junta_y_no_al_reiniciarse_la_luz() {
+    let s = Simulador::nuevo("Luz-A", "127.0.0.1:0", &[]).await;
+    let ana = Cliente::nuevo(&s, "Ana", AZUL, Libre).await;
+    let yo = Cliente::nuevo(&s, "Yo", VERDE, Libre).await;
+    // Otra sesión con mi identidad, que anota los avisos como lo hace la aplicación.
+    let titulos = Arc::new(Mutex::new(Vec::new()));
+    let (_ordenes, rx) = mpsc::unbounded_channel();
+    let (_propio, prx) = watch::channel(Libre);
+    let conectada = Arc::new(Mutex::new(false));
+    let (t, c) = (titulos.clone(), conectada.clone());
+    let previa = Mutex::new((Avisador::default(), yo.ver()));
+    let ajustes = yo.ajustes();
+    yo.tarea.abort();
+    let tarea = tokio::spawn(red::correr(ajustes, rx, prx, move |a| {
+        if let Aviso::Vista(v) = a {
+            let (avisador, antes) = &mut *previa.lock().unwrap();
+            let n = avisador.comparar(antes, &v, std::time::Instant::now());
+            t.lock().unwrap().extend(n.into_iter().map(|n| n.titulo));
+            *c.lock().unwrap() = v.conexion == Conexion::Conectado;
+            *antes = *v;
+        }
+    }));
+    let estado = |s: &Simulador, nombre: &str| {
+        let i = s.estado();
+        i.usuarios
+            .iter()
+            .find(|u| u.nombre == nombre)
+            .unwrap()
+            .estado
+    };
+    esperar("mi sesión", || *conectada.lock().unwrap()).await;
+    ana.propio.send_replace(EnJunta);
+    esperar("el aviso", || titulos.lock().unwrap().len() == 1).await;
+
+    // La luz se reinicia con Ana todavía en junta: no acaba de entrar.
+    let (dir, guardado) = (s.dir.to_string(), s.apagar().await);
+    let s = Simulador::nuevo("Luz-A", &dir, &guardado).await;
+    esperar("que vuelvan los dos", || {
+        estado(&s, "Ana") == EstadoUsuario::EnJunta && estado(&s, "Yo") == EstadoUsuario::Libre
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(*titulos.lock().unwrap(), ["Ana entró en junta"]);
+    tarea.abort();
 }
 
 #[tokio::test(flavor = "multi_thread")]

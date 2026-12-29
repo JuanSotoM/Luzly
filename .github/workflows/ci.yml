@@ -48,13 +48,26 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      # Detección de micrófono contra un PulseAudio real con dispositivos virtuales.
-      - name: Micrófono en Linux
+      # Micrófono contra un PulseAudio real con dispositivos virtuales, y avisos por D-Bus.
+      - name: Micrófono, avisos y actualización en Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q && sudo apt-get install -qy pulseaudio pulseaudio-utils
+          sudo apt-get update -q && sudo apt-get install -qy pulseaudio pulseaudio-utils dbus xvfb xauth libxkbcommon-x11-0
           pulseaudio --start --exit-idle-time=-1
-          cargo test --locked -- --ignored
+          dbus-run-session -- cargo test --locked --lib -- --ignored --skip github
+          dbus-run-session -- xvfb-run -a empaquetado/probar-actualizacion.sh
+      - name: Actualización en macOS
+        if: runner.os == 'macOS'
+        run: empaquetado/probar-actualizacion.sh
+      - name: Avisos en Windows
+        if: runner.os == 'Windows'
+        run: cargo test --locked --lib -- --ignored --skip github
+      - name: Actualización en Windows
+        if: runner.os == 'Windows' && !cancelled()
+        shell: bash
+        run: |
+          choco install innosetup --no-progress -y
+          empaquetado/probar-actualizacion.sh
 
   firmware:
     name: Firmware ESP32

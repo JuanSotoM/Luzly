@@ -27,6 +27,20 @@ Al pulsarlo ves el estado de la oficina, el tuyo y el de cada persona. El punto 
 
 Los cambios se guardan solos en la luz. Los de **Toda la oficina** cambian para todas las personas. Si algo no se pudo guardar, lo dice y vuelve al valor anterior.
 
+## Avisos
+
+Cuando otra persona entra en junta recibes una notificación con su nombre. La primera vez, macOS pide permiso. No hay aviso:
+
+- mientras tú estás en junta;
+- si la persona vuelve a su junta en menos de 5 minutos;
+- si ya estaba en junta cuando tú, ella o la luz se conectaron.
+
+Para apagarlos, desmarca **Avisar cuando alguien entre en junta** en el menú o en Configuración.
+
+## Actualizaciones
+
+La aplicación se actualiza sola cuando no estás en junta: se cierra y se vuelve a abrir en unos segundos. En Configuración puedes apagarlo o buscar una versión nueva en el momento.
+
 ## Qué cuenta como junta
 
 Que cualquier programa use tu cámara o tu micrófono durante más de 3 segundos. Al terminar, tarda 8 segundos en volver a Libre.
@@ -47,6 +61,7 @@ La aplicación no graba, no escucha y no sabe con quién hablas. A la luz solo l
 | «Ya hay 10 equipos conectados» | Es el máximo. Se reintenta cada minuto |
 | No cambia al entrar a una junta | Envía a quien te da soporte el archivo `registro.log` y la hora aproximada: [dónde está](instalacion.md#archivos-y-diagnóstico) |
 | Siempre apareces en junta | Algún programa mantiene abierto el micrófono o la cámara. Ver [cómo comprobarlo](deteccion.md) |
+| No llegan los avisos | Revisa que estén activados en el menú, que el sistema permita las notificaciones de Luzly y que no tengas *No molestar* |
 | Olvidaron la clave | Hace falta conectar la luz por USB: ver la [API del equipo](../firmware/docs/API.md#autenticación) |
 | La luz no coincide con el icono | El menú avisa si está en modo manual. Termina solo |
 | La luz no responde a la app anterior | La versión 1.x (Electron) ya no la controla. Instala esta |

@@ -2,17 +2,36 @@
 
 Antes: la luz necesita el [firmware 0.4.0 o posterior](firmware.md), y hay que salir de la aplicación anterior (Luz Tecsom 1.x, Electron) y desactivar su inicio automático. Luzly es una aplicación distinta: no la reemplaza ni usa sus datos, así que bórrala a mano.
 
-Los instaladores los genera el flujo *Publicar* de GitHub Actions al subir una etiqueta `escritorio-v…`, como borrador de versión.
+Los instaladores están en las [versiones publicadas](https://github.com/JuanSotoM/Luzly/releases). Desde la 0.3.0 la aplicación se actualiza sola; las anteriores no saben hacerlo y hay que instalar la nueva encima, una vez.
+
+## Actualizaciones
+
+Un minuto después de abrirse, y luego cada 6 horas, busca en las publicaciones de GitHub una versión `escritorio-v…` más nueva. La descarga, comprueba su SHA-256 y la instala cuando no estás en junta ni tienes abierta la ventana: se cierra y se vuelve a abrir sola. *Configuración → Actualizar automáticamente* lo apaga; *Buscar actualizaciones* lo hace en el momento, y el menú ofrece reiniciar cuando está lista.
+
+- Solo se actualizan las copias instaladas con su paquete: en macOS, el `.app` fuera del `.dmg` y en una carpeta donde puedas escribir; en Windows, con el instalador; en Linux, con `instalar.sh`.
+- Si la instalación falla, se vuelve a abrir la versión anterior y esa versión no se reintenta sola. El motivo queda en `registro.log`.
+- Sin salida a `github.com` no hay actualizaciones; lo demás funciona igual.
+
+### Publicar una versión
+
+1. Sube `version` en `desktop/Cargo.toml`, compila para que cambie `Cargo.lock` y confirma los dos archivos.
+2. Sube la etiqueta, con el mismo número: `git tag escritorio-v0.4.0 && git push origin escritorio-v0.4.0`.
+3. El flujo *Publicar* crea un **borrador** con los tres instaladores. Pruébalos.
+4. Publica el borrador. **En ese momento empieza a instalarse en todas las computadoras.**
+
+No cambies los nombres de los archivos: la aplicación los busca así. Un borrador o una versión marcada como *pre-release* no se instala. Para retirar una versión mala, publica otra con un número mayor: nunca se vuelve a una anterior.
+
+Quien pueda publicar en el repositorio puede instalar programas en todas las computadoras con Luzly: conviene que esas cuentas tengan verificación en dos pasos.
 
 ## macOS
 
 Requiere macOS 11. El `.dmg` sirve para Apple Silicon e Intel. Abre el archivo y arrastra Luzly a *Aplicaciones*.
 
-**Permisos.** No pide cámara ni micrófono. Desde macOS 15 pide acceso a la **red local**.
+**Permisos.** No pide cámara ni micrófono. Pide permiso para enviar **notificaciones** y, desde macOS 15, acceso a la **red local**. Con firma ad hoc, macOS podría volver a preguntar por la red local tras una actualización.
 
 **Firma.** Sin un certificado *Developer ID*, la aplicación se firma ad hoc y macOS la bloquea al descargarla en otra computadora. Opciones:
 
-- Cada persona la autoriza una vez en *Ajustes → Privacidad y seguridad → Abrir de todos modos*.
+- Cada persona la autoriza una vez en *Ajustes → Privacidad y seguridad → Abrir de todos modos*. Las actualizaciones automáticas no lo vuelven a pedir.
 - Firmar y notarizar, con una cuenta de Apple Developer:
 
   ```bash

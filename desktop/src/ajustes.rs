@@ -15,6 +15,25 @@ pub struct Dispositivo {
     pub direccion: String,
 }
 
+/// Lo que cada persona elige para esta computadora. La red no lo usa ni lo conoce.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferencias {
+    /// Notificar cuando alguien entre en junta.
+    pub avisar: bool,
+    /// Buscar e instalar versiones nuevas sin preguntar.
+    pub actualizar: bool,
+}
+
+impl Default for Preferencias {
+    fn default() -> Self {
+        Self {
+            avisar: true,
+            actualizar: true,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ajustes {
     /// UUID de esta instalación.
@@ -24,6 +43,12 @@ pub struct Ajustes {
     /// `None` hasta completar el registro.
     #[serde(default)]
     pub dispositivo: Option<Dispositivo>,
+    #[serde(default)]
+    pub preferencias: Preferencias,
+    /// Versión que se empezó a instalar. Si al arrancar sigue pendiente, la instalación falló y
+    /// no se reintenta sola: sería un ciclo de reinicios.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instalando: Option<String>,
 }
 
 impl std::fmt::Debug for Ajustes {
@@ -31,6 +56,7 @@ impl std::fmt::Debug for Ajustes {
         f.debug_struct("Ajustes")
             .field("id", &self.id)
             .field("dispositivo", &self.dispositivo)
+            .field("preferencias", &self.preferencias)
             .finish_non_exhaustive()
     }
 }
@@ -54,7 +80,17 @@ impl Ajustes {
             ),
             token: hex[32..].to_owned(),
             dispositivo: None,
+            preferencias: Preferencias::default(),
+            instalando: None,
         })
+    }
+
+    /// Toma la identidad y el dispositivo de la copia que maneja la red. Lo demás de esa copia
+    /// es de cuando arrancó la aplicación y puede haber cambiado desde entonces.
+    pub fn adoptar(&mut self, de_la_red: Self) {
+        self.id = de_la_red.id;
+        self.token = de_la_red.token;
+        self.dispositivo = de_la_red.dispositivo;
     }
 
     /// Lee los ajustes o crea una identidad nueva. Un archivo dañado se aparta, no se borra.
@@ -166,6 +202,29 @@ mod tests {
         assert_ne!(Ajustes::cargar(&d).unwrap().id, a.id);
         assert!(d.join("ajustes.danado.json").exists());
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn los_ajustes_de_versiones_anteriores_activan_lo_nuevo() {
+        let a: Ajustes = serde_json::from_str(r#"{"id":"x","token":"y"}"#).unwrap();
+        assert_eq!(a.preferencias, Preferencias::default());
+        assert!(a.preferencias.avisar && a.preferencias.actualizar);
+    }
+
+    #[test]
+    fn un_cambio_de_ip_no_deshace_las_preferencias() {
+        let mut a = Ajustes::nuevos().unwrap();
+        let mut de_la_red = a.clone();
+        a.preferencias.avisar = false;
+        a.instalando = Some("9.9.9".into());
+        de_la_red.dispositivo = Some(Dispositivo {
+            id: "Luz-1".into(),
+            direccion: "10.0.0.3".into(),
+        });
+        a.adoptar(de_la_red.clone());
+        assert_eq!(a.dispositivo, de_la_red.dispositivo);
+        assert!(!a.preferencias.avisar);
+        assert_eq!(a.instalando.as_deref(), Some("9.9.9"));
     }
 
     #[test]

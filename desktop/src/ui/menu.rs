@@ -3,11 +3,14 @@
 use luz_nucleo::protocolo::{Color, Disponibilidad, EstadoUsuario};
 use tray_icon::menu::{CheckMenuItem, Icon, IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
 
-use crate::ui::icono;
+use crate::actualizador::{Estado, Version};
+use crate::ui::{Local, icono};
 use crate::vista::{Conexion, Vista, texto_general, texto_usuario};
 
 pub const ID_CONFIGURAR: &str = "configurar";
 pub const ID_INICIO: &str = "inicio";
+pub const ID_AVISAR: &str = "avisar";
+pub const ID_ACTUALIZAR: &str = "actualizar";
 pub const ID_SALIR: &str = "salir";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +25,9 @@ pub struct Modelo {
     pub lineas: Vec<String>,
     pub usuarios: Vec<FilaUsuario>,
     pub inicio_auto: bool,
+    pub avisar: bool,
+    /// Versión descargada que espera a que se reinicie la aplicación.
+    pub lista: Option<Version>,
     /// Texto que aparece al pasar el cursor sobre el icono.
     pub resumen: String,
 }
@@ -41,7 +47,7 @@ fn texto_propio(d: Disponibilidad) -> &'static str {
 }
 
 /// `aviso`: algo que la persona debe saber y que no cabe en otro sitio.
-pub fn modelo(v: &Vista, inicio_auto: bool, aviso: Option<&str>) -> Modelo {
+pub fn modelo(v: &Vista, local: &Local, aviso: Option<&str>) -> Modelo {
     let mut lineas = vec![texto_conexion(&v.conexion)];
     let mut usuarios = Vec::new();
     let general = v.vigente().map(texto_general);
@@ -77,7 +83,12 @@ pub fn modelo(v: &Vista, inicio_auto: bool, aviso: Option<&str>) -> Modelo {
     Modelo {
         lineas,
         usuarios,
-        inicio_auto,
+        inicio_auto: local.inicio_auto,
+        avisar: local.preferencias.avisar,
+        lista: match local.actualizacion {
+            Estado::Lista(v) => Some(*v),
+            _ => None,
+        },
         resumen,
     }
 }
@@ -98,10 +109,21 @@ pub fn construir(m: &Modelo) -> tray_icon::menu::Result<Menu> {
     if !m.usuarios.is_empty() {
         menu.append(&PredefinedMenuItem::separator())?;
     }
+    if let Some(v) = m.lista {
+        let texto = format!("Reiniciar y actualizar a {v}");
+        menu.append(&MenuItem::with_id(ID_ACTUALIZAR, texto, true, None))?;
+    }
     menu.append(&MenuItem::with_id(
         ID_CONFIGURAR,
         "Configuración…",
         true,
+        None,
+    ))?;
+    menu.append(&CheckMenuItem::with_id(
+        ID_AVISAR,
+        "Avisar cuando alguien entre en junta",
+        true,
+        m.avisar,
         None,
     ))?;
     menu.append(&CheckMenuItem::with_id(
@@ -124,7 +146,25 @@ fn escapar(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ajustes::Preferencias;
     use luz_nucleo::protocolo::{EstadoGeneral, General, Global, Instantanea, Usuario};
+
+    fn local(actualizacion: &Estado) -> Local<'_> {
+        Local {
+            inicio_auto: true,
+            preferencias: Preferencias::default(),
+            actualizacion,
+            dispositivo: None,
+        }
+    }
+
+    #[test]
+    fn solo_ofrece_reiniciar_con_la_version_ya_descargada() {
+        let v: Version = "0.4.0".parse().unwrap();
+        let lista = |e| modelo(&vista(), &local(&e), None).lista;
+        assert_eq!(lista(Estado::Descargando(v)), None);
+        assert_eq!(lista(Estado::Lista(v)), Some(v));
+    }
 
     fn vista() -> Vista {
         let u = |id: &str, nombre: &str, estado| Usuario {
@@ -165,7 +205,7 @@ mod tests {
 
     #[test]
     fn menu_del_ejemplo_de_la_especificacion() {
-        let m = modelo(&vista(), true, None);
+        let m = modelo(&vista(), &local(&Estado::AlDia), None);
         assert_eq!(
             m.lineas,
             [
@@ -197,7 +237,7 @@ mod tests {
             conexion: Conexion::SinConexion("x".into()),
             ..vista()
         };
-        let m = modelo(&v, false, None);
+        let m = modelo(&v, &local(&Estado::AlDia), None);
         assert!(m.usuarios.is_empty());
         assert_eq!(
             m.lineas,

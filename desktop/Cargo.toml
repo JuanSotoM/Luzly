@@ -1,6 +1,6 @@
 [package]
 name = "luzly"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -18,6 +18,7 @@ if-addrs = "0.16"
 luz-nucleo = { path = "../nucleo" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { version = "0.10", default-features = false }
 simple-dns = "0.13"
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
@@ -28,14 +29,17 @@ ureq = { version = "3", default-features = false, features = ["json"] }
 winit = "0.30"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAppearance", "NSButton", "NSControl", "NSResponder", "NSStatusBarButton", "NSStatusItem", "NSView"] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware"] }
 objc2-core-media-io = { version = "0.3.2", default-features = false, features = ["std", "CMIOHardwareObject", "CMIOHardwareSystem", "CMIOHardwareDevice"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSError", "NSObject", "NSString"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [target.'cfg(windows)'.dependencies]
-# COM: sesiones de audio y monitor de cámara. El resto va con windows-sys, que compila antes.
-windows = { version = "0.101", features = ["Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+# COM: sesiones de audio, monitor de cámara y avisos. El resto va con windows-sys, que compila antes.
+windows = { version = "0.101", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 # La exige la macro `implement`.
 windows-core = "0.101"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
@@ -43,6 +47,14 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [target.'cfg(target_os = "linux")'.dependencies]
 inotify = { version = "0.11", default-features = false }
 pulseaudio = "0.3"
+# TLS incluido, para no depender del OpenSSL de cada distribución.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Ya la trae la bandeja (ksni): aquí, para notificar.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+# TLS del sistema, con los certificados que tenga instalados.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 # Pone el icono en el .exe. Solo hace falta al compilar en Windows.
 [target.'cfg(windows)'.build-dependencies]
@@ -52,6 +64,7 @@ winresource = "0.1"
 # Solo en pruebas y ejemplos: el simulador usa la misma lógica de servidor que el ESP32.
 luz-nucleo = { path = "../nucleo", features = ["servidor"] }
 png = "0.18"
+sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "rt-multi-thread"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 

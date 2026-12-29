@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use luz_nucleo::protocolo::*;
-use luzly::ajustes::Dispositivo;
+use luzly::actualizador::Estado;
+use luzly::ajustes::{Dispositivo, Preferencias};
+use luzly::ui::Local;
 use luzly::ui::icono::{Fondo, Icono, dibujar};
 use luzly::ui::ventana::{Formulario, Ventana};
 use luzly::vista::{Conexion, Vista};
@@ -82,8 +84,12 @@ impl ApplicationHandler for Capturas {
         v.pintar(
             &mut self.formulario,
             &vista(registrado),
-            true,
-            registrado.then_some(&d),
+            &Local {
+                inicio_auto: true,
+                preferencias: Preferencias::default(),
+                actualizacion: &Estado::AlDia,
+                dispositivo: registrado.then_some(&d),
+            },
         );
         match self.cuadro {
             4 => guardar(self.destino.join("registro.png"), v.capturar()),

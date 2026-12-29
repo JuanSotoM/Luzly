@@ -1,4 +1,5 @@
-//! Lo que depende del sistema operativo: uso de cámara y micrófono, e inicio automático.
+//! Lo que depende del sistema operativo: uso de cámara y micrófono, notificaciones, inicio
+//! automático e instalación de versiones nuevas.
 //!
 //! Cada módulo expone `vigilar(tx)`, que bloquea su hilo, envía una [`Lectura`] al empezar y
 //! otra tras cada cambio, y nunca abre los dispositivos ni lee su contenido.
@@ -19,6 +20,8 @@ pub use macos::vigilar;
 pub use windows::vigilar;
 
 pub mod inicio_auto;
+pub mod instalacion;
+pub mod notificacion;
 pub mod tema;
 
 /// Relectura de seguridad, por si se perdiera un evento (por ejemplo, tras una suspensión).

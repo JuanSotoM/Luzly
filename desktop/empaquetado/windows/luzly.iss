@@ -38,7 +38,11 @@ Source: "..\iconos\luzly.ico"; DestDir: "{app}"
 Name: "{group}\Luzly"; Filename: "{app}\luzly.exe"; IconFilename: "{app}\luzly.ico"
 
 [Run]
-Filename: "{app}\luzly.exe"; Description: "Abrir Luzly"; Flags: nowait postinstall
+Filename: "{app}\luzly.exe"; Description: "Abrir Luzly"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Lo que deja una actualización automática: la versión anterior, que no se puede borrar en marcha.
+Type: files; Name: "{app}\luzly.anterior.exe"
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/im luzly.exe /f"; Flags: runhidden; RunOnceId: "Cerrar"
@@ -46,3 +50,5 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/im luzly.exe /f"; Flags: runhidden
 [Registry]
 ; El inicio automático lo activa la propia aplicación; aquí solo se limpia al desinstalar.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Luzly"; Flags: uninsdeletevalue dontcreatekey
+; Identidad para notificar; la escribe la aplicación (notificacion.rs).
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Tecsom.Luzly"; Flags: uninsdeletekey dontcreatekey

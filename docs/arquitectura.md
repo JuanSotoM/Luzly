@@ -47,6 +47,8 @@ flowchart LR
 - Todos los hilos están bloqueados esperando eventos; en reposo solo hay un heartbeat cada 10 s.
 - El estado propio viaja por un canal que guarda **solo el último valor**: tras una caída se envía lo que ocurre ahora, nunca una cola de estados viejos.
 - La ventana y su contexto gráfico existen solo mientras está abierta.
+- Los avisos de junta salen de comparar la vista anterior con la nueva (`avisos.rs`). Ni el protocolo ni el ESP32 intervienen.
+- El hilo `actualizador` descarga y comprueba la versión nueva; se instala al salir, ya sin el candado de instancia única (`plataforma/instalacion.rs`).
 - La interfaz muestra la copia del estado del servidor. Un cambio se ve como guardado cuando llega su `ok`; si falla o no hay respuesta en 6 s, se avisa y vuelve el valor vigente. Sin conexión no se muestra el color anterior.
 
 ### Reconexión
@@ -71,6 +73,8 @@ Proporcional a una luz de oficina en una red local:
 - **Token por instalación**: autoriza a hablar solo por uno mismo. El dispositivo guarda su hash.
 - Validación de todo lo recibido, límites de tamaño, frecuencia y conexiones, y bloqueo tras claves fallidas.
 
+- **Actualizaciones**: solo por HTTPS, de un repositorio fijo y con el SHA-256 que publica GitHub. No llevan firma propia: quien controle el repositorio controla lo que se instala.
+
 Lo que **no** cubre: el tráfico no está cifrado, así que quien capture paquetes en la misma red puede ver la clave y los tokens. TLS en el ESP32 costaría decenas de KB de RAM por conexión, incompatible con 10 conexiones permanentes. El bloqueo por claves fallidas es global: alguien en la red podría usarlo para impedir registros nuevos, aunque no afecta a los ya registrados. Hasta que alguien define la clave, cualquiera en la red puede hacerlo.
 
 ## Decisiones
@@ -82,6 +86,9 @@ Lo que **no** cubre: el tráfico no está cifrado, así que quien capture paquet
 | Crate `nucleo` compartido | Definir el protocolo dos veces | Un solo contrato comprobado por el compilador, y pruebas contra la lógica real |
 | `tray-icon` con `ksni` en Linux | Backend GTK | Sin GTK ni libappindicator: solo D-Bus |
 | `egui` + `winit` + `glutin` | `eframe` | `eframe` supone una ventana permanente; aquí se crea y destruye dentro de un proceso que sigue vivo |
+| Avisar solo de libre (o sin confirmar) a en junta | Avisar de todo paso a en junta | Al reiniciarse la luz o despertar una computadora, quien ya estaba en junta pasa por «desconectado» |
+| Actualizar con el mismo paquete que se instala a mano | Descargar solo el ejecutable | Un único formato que probar; en Windows mantiene al día el desinstalador |
+| TLS del sistema en macOS y Windows; `rustls` en Linux | Uno solo para todos | Respeta los certificados instalados y en Linux no depende de la versión de OpenSSL |
 | Consulta mDNS propia y puntual | Biblioteca mDNS residente | No escucha en el puerto 5353 ni mantiene hilos, y no necesita permiso de entrada en el firewall |
 | El cliente genera el token | Lo genera el servidor | El registro es idempotente aunque se pierda la respuesta |
 | Formas distintas en el icono para luz, sin confirmar y sin conexión | Solo color | Se entiende sin distinguir colores. «Libre» y «en junta» comparten forma, por diseño: los distinguen el color, el texto al pasar el cursor y el menú |

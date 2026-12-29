@@ -1,6 +1,6 @@
 # Luzly
 
-Una luz compartida que muestra si hay alguien en junta. Cada computadora detecta cuándo se usan la cámara o el micrófono y se lo dice a un ESP32, que calcula el estado de la oficina y elige el color. Todo ocurre en la red local.
+Una luz compartida que muestra si hay alguien en junta. Cada computadora detecta cuándo se usan la cámara o el micrófono y se lo dice a un ESP32, que calcula el estado de la oficina y elige el color. Todo ocurre en la red local, salvo la búsqueda de versiones nuevas en GitHub. También avisa cuando alguien entra en junta.
 
 | Situación | Luz |
 |---|---|

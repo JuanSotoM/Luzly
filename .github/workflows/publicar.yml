@@ -1,6 +1,7 @@
 name: Publicar
 
-# Con una etiqueta `escritorio-v*` crea un borrador de versión con los tres instaladores.
+# Con una etiqueta `escritorio-v*` crea un borrador de versión con los tres instaladores. Al
+# publicar el borrador, las aplicaciones instaladas se actualizan solas (docs/instalacion.md).
 on:
   push:
     tags: ["escritorio-v*"]
@@ -28,6 +29,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      # Si no coinciden, nadie encontraría el paquete, o se instalaría una y otra vez.
+      - name: La etiqueta y la versión coinciden
+        if: startsWith(github.ref, 'refs/tags/')
+        run: grep -qx "version = \"${GITHUB_REF_NAME#escritorio-v}\"" Cargo.toml
       - run: |
           rustup toolchain install stable --profile minimal
           rustup default stable

@@ -1,7 +1,8 @@
 //! Ensamblado: el hilo principal es dueño de la bandeja y la ventana (macOS lo exige); la red
 //! y la detección viven en sus hilos y se comunican por mensajes.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -14,10 +15,14 @@ use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
 
-use crate::ajustes::Ajustes;
+use crate::actualizador::{self, Estado, Version};
+use crate::ajustes::{Ajustes, Preferencias};
+use crate::avisos::Avisador;
 use crate::deteccion;
-use crate::plataforma::{inicio_auto, tema};
+use crate::plataforma::instalacion::Preparada;
+use crate::plataforma::{inicio_auto, notificacion, tema};
 use crate::red::{self, Aviso, Orden};
+use crate::ui::Local;
 use crate::ui::icono::{self, Fondo, Icono};
 use crate::ui::menu::{self, Modelo};
 use crate::ui::ventana::{Accion, Formulario, Ventana};
@@ -33,6 +38,7 @@ pub enum Evento {
     Red(Aviso),
     Menu(MenuEvent),
     Repintar(Duration),
+    Actualizacion(actualizador::Aviso),
 }
 
 struct App {
@@ -49,11 +55,20 @@ struct App {
     /// Vive más que la ventana: conserva el resultado de lo último que se intentó guardar.
     formulario: Formulario,
     aviso: Option<String>,
+    avisador: Avisador,
+    actualizador: Sender<actualizador::Orden>,
+    actualizacion: Estado,
+    preparada: Option<Preparada>,
+    /// Se eligió salir para instalar la versión preparada.
+    instalar: bool,
     /// Mantiene abierto el canal del estado propio aunque termine el hilo de detección.
     _propio: watch::Sender<Disponibilidad>,
 }
 
-pub fn ejecutar(carpeta: PathBuf, ajustes: Ajustes) -> Result<(), Box<dyn std::error::Error>> {
+pub fn ejecutar(
+    carpeta: PathBuf,
+    mut ajustes: Ajustes,
+) -> Result<Option<Preparada>, Box<dyn std::error::Error>> {
     let mut constructor = EventLoop::<Evento>::with_user_event();
     #[cfg(target_os = "macos")]
     {
@@ -100,6 +115,17 @@ pub fn ejecutar(carpeta: PathBuf, ajustes: Ajustes) -> Result<(), Box<dyn std::e
         let _ = p.send_event(Evento::Menu(e));
     })));
 
+    let fallida = instalacion_fallida(&mut ajustes, &carpeta);
+    let p = proxy.clone();
+    let actualizador = actualizador::iniciar(
+        &carpeta,
+        ajustes.preferencias.actualizar,
+        fallida,
+        move |a| {
+            let _ = p.send_event(Evento::Actualizacion(a));
+        },
+    )?;
+
     let mut app = App {
         carpeta,
         ajustes,
@@ -113,19 +139,50 @@ pub fn ejecutar(carpeta: PathBuf, ajustes: Ajustes) -> Result<(), Box<dyn std::e
         ventana: None,
         formulario: Formulario::default(),
         aviso: None,
+        avisador: Avisador::default(),
+        actualizador,
+        actualizacion: Estado::default(),
+        preparada: None,
+        instalar: false,
         _propio: propio_vivo,
     };
     eventos.run_app(&mut app)?;
-    Ok(())
+    Ok(app.preparada.filter(|_| app.instalar))
+}
+
+/// Resuelve la instalación que se empezó antes de este arranque. Devuelve su versión si no
+/// llegó a completarse.
+fn instalacion_fallida(ajustes: &mut Ajustes, carpeta: &Path) -> Option<Version> {
+    let v = ajustes.instalando.as_ref()?.parse().ok();
+    let fallida = v.filter(|v| *v > Version::actual());
+    match fallida {
+        Some(v) => tracing::warn!(version = %v, "la última actualización no se completó"),
+        None => {
+            ajustes.instalando = None;
+            if let Err(e) = ajustes.guardar(carpeta) {
+                tracing::warn!(error = %e, "no se pudieron guardar los ajustes");
+            }
+        }
+    }
+    fallida
 }
 
 impl App {
+    fn local(&self) -> Local<'_> {
+        Local {
+            inicio_auto: self.inicio_auto,
+            preferencias: self.ajustes.preferencias,
+            actualizacion: &self.actualizacion,
+            dispositivo: self.ajustes.dispositivo.as_ref(),
+        }
+    }
+
     /// Actualiza el icono y el menú, solo si cambió lo que muestran.
     fn refrescar_bandeja(&mut self) {
         let Some(b) = &self.bandeja else { return };
         let nuevo = (
             (Icono::de(&self.vista), tema::fondo(b)),
-            menu::modelo(&self.vista, self.inicio_auto, self.aviso.as_deref()),
+            menu::modelo(&self.vista, &self.local(), self.aviso.as_deref()),
         );
         if self.pintado.as_ref() == Some(&nuevo) {
             return;
@@ -176,19 +233,18 @@ impl App {
         }
     }
 
-    fn guardar(&mut self, a: Ajustes) -> Result<(), String> {
-        self.ajustes = a;
+    fn guardar(&mut self) -> Result<(), String> {
         self.ajustes.guardar(&self.carpeta).map_err(|e| {
             tracing::error!(error = %e, "no se pudieron guardar los ajustes");
-            format!("conectado, pero no se pudieron guardar los ajustes en esta computadora: {e}")
+            format!("no se pudieron guardar los ajustes en esta computadora: {e}")
         })
     }
 
     /// Cierra la ventana enviando antes lo que se estaba editando.
-    fn cerrar_ventana(&mut self) {
+    fn cerrar_ventana(&mut self, eventos: &ActiveEventLoop) {
         self.ventana = None;
         for a in self.formulario.cerrar(&self.vista) {
-            self.accion(a);
+            self.accion(eventos, a);
         }
     }
 
@@ -201,7 +257,47 @@ impl App {
         self.pintado = None;
     }
 
-    fn accion(&mut self, a: Accion) {
+    fn preferir(&mut self, p: Preferencias) {
+        let antes = std::mem::replace(&mut self.ajustes.preferencias, p);
+        let _ = self.guardar(); // ya quedó en el registro
+        if p.avisar && !antes.avisar {
+            notificacion::preparar();
+        }
+        if p.actualizar != antes.actualizar {
+            let _ = self
+                .actualizador
+                .send(actualizador::Orden::Automatico(p.actualizar));
+        }
+    }
+
+    /// Sale para instalar la versión preparada. Al terminar el bucle, `main` la aplica.
+    fn actualizar(&mut self, eventos: &ActiveEventLoop) {
+        let Some(p) = &self.preparada else { return };
+        self.ajustes.instalando = Some(p.version.to_string());
+        // Sin poder anotarlo, un fallo al instalar se repetiría en cada arranque.
+        if let Err(e) = self.guardar() {
+            self.actualizacion = Estado::Error(e);
+            self.preparada = None;
+            return;
+        }
+        self.instalar = true;
+        eventos.exit();
+    }
+
+    /// Instala sola la versión preparada cuando nadie lo nota: sin la ventana abierta y fuera
+    /// de una junta, para que la luz no parpadee a media llamada.
+    fn actualizar_si_se_puede(&mut self, eventos: &ActiveEventLoop) {
+        if self.preparada.is_some()
+            && !self.instalar
+            && self.ajustes.preferencias.actualizar
+            && self.ventana.is_none()
+            && self.vista.propio != Disponibilidad::EnJunta
+        {
+            self.actualizar(eventos);
+        }
+    }
+
+    fn accion(&mut self, eventos: &ActiveEventLoop, a: Accion) {
         let orden = match a {
             Accion::Buscar => Orden::Buscar,
             Accion::Registrar(r) => Orden::Registrar(r),
@@ -212,6 +308,16 @@ impl App {
                 self.refrescar_bandeja();
                 return;
             }
+            Accion::Preferencias(p) => {
+                self.preferir(p);
+                self.refrescar_bandeja();
+                return;
+            }
+            Accion::BuscarActualizacion => {
+                let _ = self.actualizador.send(actualizador::Orden::Revisar);
+                return;
+            }
+            Accion::Actualizar => return self.actualizar(eventos),
         };
         let _ = self.ordenes.send(orden);
     }
@@ -219,14 +325,25 @@ impl App {
     fn aviso(&mut self, a: Aviso) {
         match a {
             Aviso::Vista(v) => {
+                let nuevos = self.avisador.comparar(&self.vista, &v, Instant::now());
+                if self.ajustes.preferencias.avisar {
+                    nuevos.iter().for_each(notificacion::mostrar);
+                }
                 self.vista = *v;
                 self.refrescar_bandeja();
             }
             Aviso::Reubicado(a) => {
-                let _ = self.guardar(a); // ya quedó en el registro; se volverá a buscar
+                self.ajustes.adoptar(a);
+                let _ = self.guardar(); // ya quedó en el registro; se volverá a buscar
             }
             Aviso::Registro(r) => {
-                let r = r.and_then(|a| self.guardar(a));
+                let r = r.and_then(|a| {
+                    self.ajustes.adoptar(a);
+                    if self.ajustes.preferencias.avisar {
+                        notificacion::preparar();
+                    }
+                    self.guardar().map_err(|e| format!("conectado, pero {e}"))
+                });
                 self.formulario.registrado(r);
             }
             Aviso::Encontrados(d) => self.formulario.encontrados(d),
@@ -268,7 +385,9 @@ impl ApplicationHandler<Evento> for App {
                     Err(e) => tracing::error!(error = %e, "no hay bandeja del sistema"),
                 }
                 if self.ajustes.dispositivo.is_none() {
-                    self.abrir_ventana(eventos);
+                    self.abrir_ventana(eventos); // el permiso para avisar, después de registrarse
+                } else if self.ajustes.preferencias.avisar {
+                    notificacion::preparar();
                 }
                 self.refrescar_bandeja();
             }
@@ -286,7 +405,25 @@ impl ApplicationHandler<Evento> for App {
 
     fn user_event(&mut self, eventos: &ActiveEventLoop, e: Evento) {
         match e {
-            Evento::Red(a) => self.aviso(a),
+            Evento::Red(a) => {
+                self.aviso(a);
+                self.actualizar_si_se_puede(eventos);
+            }
+            Evento::Actualizacion(a) => {
+                self.actualizacion = match a {
+                    actualizador::Aviso::Estado(e) => e,
+                    actualizador::Aviso::Lista(p) => {
+                        let lista = Estado::Lista(p.version);
+                        self.preparada = Some(p);
+                        lista
+                    }
+                };
+                self.actualizar_si_se_puede(eventos);
+                self.refrescar_bandeja();
+                if let Some(v) = &self.ventana {
+                    v.repintar();
+                }
+            }
             Evento::Menu(m) => match m.id.as_ref() {
                 menu::ID_CONFIGURAR => {
                     self.abrir_ventana(eventos);
@@ -296,6 +433,16 @@ impl ApplicationHandler<Evento> for App {
                     self.cambiar_inicio(!self.inicio_auto);
                     self.refrescar_bandeja();
                 }
+                menu::ID_AVISAR => {
+                    let p = self.ajustes.preferencias;
+                    self.preferir(Preferencias {
+                        avisar: !p.avisar,
+                        ..p
+                    });
+                    self.pintado = None; // el sistema ya cambió la marca por su cuenta
+                    self.refrescar_bandeja();
+                }
+                menu::ID_ACTUALIZAR => self.actualizar(eventos),
                 menu::ID_SALIR => eventos.exit(),
                 _ => {}
             },
@@ -311,21 +458,24 @@ impl ApplicationHandler<Evento> for App {
         }
     }
 
-    fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, e: WindowEvent) {
+    fn window_event(&mut self, eventos: &ActiveEventLoop, id: WindowId, e: WindowEvent) {
         let Some(v) = self.ventana.as_mut().filter(|v| v.id() == id) else {
             return;
         };
         match e {
-            WindowEvent::CloseRequested => self.cerrar_ventana(),
+            WindowEvent::CloseRequested => {
+                self.cerrar_ventana(eventos);
+                self.actualizar_si_se_puede(eventos);
+            }
             WindowEvent::RedrawRequested => {
-                let dispositivo = self.ajustes.dispositivo.as_ref();
-                for a in v.pintar(
-                    &mut self.formulario,
-                    &self.vista,
-                    self.inicio_auto,
-                    dispositivo,
-                ) {
-                    self.accion(a);
+                let local = Local {
+                    inicio_auto: self.inicio_auto,
+                    preferencias: self.ajustes.preferencias,
+                    actualizacion: &self.actualizacion,
+                    dispositivo: self.ajustes.dispositivo.as_ref(),
+                };
+                for a in v.pintar(&mut self.formulario, &self.vista, &local) {
+                    self.accion(eventos, a);
                 }
             }
             e => v.evento(&e),
@@ -347,8 +497,8 @@ impl ApplicationHandler<Evento> for App {
         });
     }
 
-    fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.cerrar_ventana();
+    fn exiting(&mut self, eventos: &ActiveEventLoop) {
+        self.cerrar_ventana(eventos);
         self.bandeja = None;
         self.despedirse();
     }
