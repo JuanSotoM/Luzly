@@ -97,16 +97,16 @@ En la luz real: 22 de 22 consultas respondidas por su IP desde dos equipos, 126 
 
 Fecha: 28 de diciembre de 2026. `desktop/empaquetado/probar-actualizacion.sh` instala la versión actual, ofrece una 99.0.0 desde un servidor local y comprueba que el programa se cambia y se reabre solo. Usa compilaciones de depuración: las publicadas solo aceptan GitHub.
 
-| | macOS 26.6 (Apple Silicon) | Linux (Debian 12 ARM64, contenedor) | Windows |
+| | macOS 26.6 (Apple Silicon) | Linux (Debian 12 ARM64, contenedor) | Windows (Server, GitHub Actions) |
 |---|---|---|---|
-| Compila, `clippy` sin avisos | Sí | Sí | Sí, desde macOS |
-| Pruebas automáticas | 51 de 51 | 50 de 50 | **Pendiente** |
-| Actualización completa | Sí, también en `/Applications` | Sí, con Xvfb | **Pendiente**: preparada en CI |
-| Aviso de junta | Entregado por el sistema, con la app contra el simulador | Recibido completo por D-Bus | **Pendiente**: preparada en CI |
+| Compila, `clippy` sin avisos | Sí | Sí | Sí |
+| Pruebas automáticas | 51 de 51 | 50 de 50 | 47 de 47 |
+| Actualización completa | Sí, también en `/Applications` | Sí, con Xvfb | Sí, en silencio y sin administrador |
+| Aviso de junta | Entregado por el sistema, con la app contra el simulador | Recibido completo por D-Bus | Aceptado por el sistema, con el texto intacto |
 | Consulta a GitHub por HTTPS | Sí | Sí | **Pendiente** |
 
 - En macOS el aviso se probó con entrega silenciosa; falta ver el emergente tras aceptar el permiso.
-- Falta ver los avisos en un escritorio Linux real, y una actualización desde una versión publicada en GitHub.
+- Falta ver los avisos en un escritorio Linux y en un Windows 10 u 11 reales, y una actualización desde una versión publicada en GitHub.
 
 ## Mediciones
 
