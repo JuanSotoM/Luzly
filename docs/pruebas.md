@@ -101,7 +101,7 @@ Fecha: 28 de diciembre de 2026. `desktop/empaquetado/probar-actualizacion.sh` in
 |---|---|---|---|
 | Compila, `clippy` sin avisos | Sí | Sí | Sí |
 | Pruebas automáticas | 51 de 51 | 50 de 50 | 47 de 47 |
-| Actualización completa | Sí, también en `/Applications` | Sí, con Xvfb | Sí, en silencio y sin administrador |
+| Actualización completa | Sí, también en `/Applications` | Sí, con Xvfb | Sí, en silencio. El equipo de GitHub es administrador: falta verla con un usuario normal |
 | Aviso de junta | Entregado por el sistema, con la app contra el simulador | Recibido completo por D-Bus | Aceptado por el sistema, con el texto intacto |
 | Consulta a GitHub por HTTPS | Sí | Sí | **Pendiente** |
 
